@@ -1,0 +1,601 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // GLOBAL SAFETY NET (Pillar 4.1: Default-Deny Catch-All)
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL PRIMITIVES & IDENTITY HELPERS (Phase 3)
+    // =========================================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && request.auth.token.email == 'muhammedjaisal23@gmail.com';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateString(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidCategoryArray(arr) {
+      return arr is list && arr.size() <= 50 &&
+        (arr.size() == 0 || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= 60));
+    }
+
+    // Master Gate for non-admin roles: membership is only valid while the
+    // authorizing invite still exists and matches the user's verified email and role.
+    function isActiveMember(role) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/members/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/members/$(request.auth.uid)).data.role == role &&
+        exists(/databases/$(database)/documents/invites/$(get(/databases/$(database)/documents/members/$(request.auth.uid)).data.inviteId)) &&
+        get(/databases/$(database)/documents/invites/$(get(/databases/$(database)/documents/members/$(request.auth.uid)).data.inviteId)).data.email == request.auth.token.email &&
+        get(/databases/$(database)/documents/invites/$(get(/databases/$(database)/documents/members/$(request.auth.uid)).data.inviteId)).data.role == role;
+    }
+
+    function isSecretary() {
+      return isActiveMember('secretary');
+    }
+
+    function isViewer() {
+      return isActiveMember('viewer');
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS (Pillar 2: Anti-Update-Gap)
+    // =========================================================================
+    function isValidOrg(data) {
+      return data.keys().hasAll(['orgName', 'openingBalance', 'publicViewEnabled', 'revision', 'updatedAt']) &&
+        data.keys().hasOnly(['orgName', 'openingBalance', 'publicViewEnabled', 'revision', 'updatedAt']) &&
+        data.orgName is string && data.orgName.size() >= 1 && data.orgName.size() <= 100 &&
+        data.openingBalance is number && data.openingBalance >= -1000000000 && data.openingBalance <= 1000000000 &&
+        data.publicViewEnabled is bool &&
+        data.revision is number && data.revision >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCategories(data) {
+      return data.keys().hasAll(['expense', 'income', 'updatedAt']) &&
+        data.keys().hasOnly(['expense', 'income', 'updatedAt']) &&
+        isValidCategoryArray(data.expense) &&
+        isValidCategoryArray(data.income) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProgram(data, docId) {
+      return data.keys().hasAll(['id', 'name', 'date', 'status', 'isPublic', 'createdAt', 'closedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'date', 'status', 'isPublic', 'createdAt', 'closedAt', 'updatedAt']) &&
+        isValidId(data.id) && data.id == docId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        isValidDateString(data.date) &&
+        (data.status == 'open' || data.status == 'closed') &&
+        data.isPublic is bool &&
+        data.createdAt is timestamp &&
+        (data.closedAt == null || (data.closedAt is number && data.closedAt >= 0)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEntry(data, docId) {
+      return data.keys().hasAll(['id', 'date', 'amount', 'category', 'note', 'programId', 'addedBy', 'isPublic', 'timestamp', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'date', 'amount', 'category', 'note', 'programId', 'addedBy', 'isPublic', 'timestamp', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && data.id == docId &&
+        isValidDateString(data.date) &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+        data.note is string && data.note.size() <= 300 &&
+        (data.programId == null || isValidId(data.programId)) &&
+        data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128 &&
+        data.isPublic is bool &&
+        data.timestamp is number && data.timestamp >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLoan(data, docId) {
+      return data.keys().hasAll(['id', 'name', 'source', 'amount', 'date', 'programId', 'note', 'addedBy', 'timestamp', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'source', 'amount', 'date', 'programId', 'note', 'addedBy', 'timestamp', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && data.id == docId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        (data.source == 'committee' || data.source == 'outside') &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        isValidDateString(data.date) &&
+        (data.programId == null || isValidId(data.programId)) &&
+        data.note is string && data.note.size() <= 300 &&
+        data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128 &&
+        data.timestamp is number && data.timestamp >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRepayment(data, docId, loanId) {
+      return data.keys().hasAll(['id', 'loanId', 'amount', 'date', 'ts', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'loanId', 'amount', 'date', 'ts', 'createdAt']) &&
+        isValidId(data.id) && data.id == docId &&
+        isValidId(data.loanId) && data.loanId == loanId &&
+        data.amount is number && data.amount > 0 && data.amount <= 100000000 &&
+        isValidDateString(data.date) &&
+        data.ts is number && data.ts >= 0 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCommitteeMember(data, docId) {
+      return data.keys().hasAll(['id', 'name', 'ts', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'name', 'ts', 'createdAt']) &&
+        isValidId(data.id) && data.id == docId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        data.ts is number && data.ts >= 0 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidInvite(data, docId) {
+      return data.keys().hasAll(['id', 'email', 'name', 'role', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'email', 'name', 'role', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && data.id == docId &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+        data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$') &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        (data.role == 'secretary' || data.role == 'viewer') &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, docId) {
+      return data.keys().hasAll(['uid', 'inviteId', 'name', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'inviteId', 'name', 'role', 'createdAt']) &&
+        isValidId(data.uid) && data.uid == docId &&
+        isValidId(data.inviteId) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        (data.role == 'secretary' || data.role == 'viewer') &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPublicUser(data, docId) {
+      return data.keys().hasAll(['id', 'name', 'isPublic', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'isPublic', 'updatedAt']) &&
+        isValidId(data.id) && data.id == docId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.isPublic is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSavedReceipt(data, docId) {
+      return data.keys().hasAll([
+          'id', 'receiptNumber', 'amount', 'paymentMode', 'itemGiven',
+          'programId', 'programName', 'donorName', 'donorPhone', 'donorArea',
+          'collectionDate', 'collectionTime', 'collectedBy', 'recordedToLedger',
+          'savedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'receiptNumber', 'amount', 'paymentMode', 'itemGiven',
+          'programId', 'programName', 'donorName', 'donorPhone', 'donorArea',
+          'collectionDate', 'collectionTime', 'collectedBy', 'recordedToLedger',
+          'savedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) && data.id == docId &&
+        data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 40 &&
+        data.amount is number && data.amount >= 0 && data.amount <= 100000000 &&
+        (data.paymentMode == 'CASH' || data.paymentMode == 'UPI') &&
+        data.itemGiven is string && data.itemGiven.size() <= 100 &&
+        data.programId is string && data.programId.size() <= 128 &&
+        data.programName is string && data.programName.size() <= 120 &&
+        data.donorName is string && data.donorName.size() <= 120 &&
+        data.donorPhone is string && data.donorPhone.size() <= 30 &&
+        data.donorArea is string && data.donorArea.size() <= 120 &&
+        isValidDateString(data.collectionDate) &&
+        data.collectionTime is string && data.collectionTime.size() <= 10 &&
+        data.collectedBy is string && data.collectedBy.size() <= 100 &&
+        data.recordedToLedger is bool &&
+        data.savedAt is number && data.savedAt >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSentReceipt(data, docId) {
+      return data.keys().hasAll([
+          'id', 'receiptNumber', 'amount', 'paymentMode', 'itemGiven',
+          'programName', 'donorName', 'donorPhone', 'donorArea',
+          'collectionDate', 'collectionTime', 'collectedBy',
+          'originalWhatsAppUrl', 'receiptText', 'sentTo', 'sentAt',
+          'resendCount', 'lastResentAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'receiptNumber', 'amount', 'paymentMode', 'itemGiven',
+          'programName', 'donorName', 'donorPhone', 'donorArea',
+          'collectionDate', 'collectionTime', 'collectedBy',
+          'originalWhatsAppUrl', 'receiptText', 'sentTo', 'sentAt',
+          'resendCount', 'lastResentAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) && data.id == docId &&
+        data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 40 &&
+        data.amount is number && data.amount >= 0 && data.amount <= 100000000 &&
+        (data.paymentMode == 'CASH' || data.paymentMode == 'UPI') &&
+        data.itemGiven is string && data.itemGiven.size() <= 100 &&
+        data.programName is string && data.programName.size() <= 120 &&
+        data.donorName is string && data.donorName.size() <= 120 &&
+        data.donorPhone is string && data.donorPhone.size() <= 30 &&
+        data.donorArea is string && data.donorArea.size() <= 120 &&
+        isValidDateString(data.collectionDate) &&
+        data.collectionTime is string && data.collectionTime.size() <= 10 &&
+        data.collectedBy is string && data.collectedBy.size() <= 100 &&
+        data.originalWhatsAppUrl is string && data.originalWhatsAppUrl.size() >= 1 && data.originalWhatsAppUrl.size() <= 4000 &&
+        data.originalWhatsAppUrl.matches('^https://wa\\.me/.*$') &&
+        data.receiptText is string && data.receiptText.size() <= 2500 &&
+        (data.sentTo == 'donor' || data.sentTo == 'finance_group') &&
+        data.sentAt is number && data.sentAt >= 0 &&
+        data.resendCount is number && data.resendCount >= 0 && data.resendCount <= 100000 &&
+        (data.lastResentAt == null || (data.lastResentAt is number && data.lastResentAt >= 0)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // /meta/org — Organisation Metadata (No PII)
+    // =========================================================================
+    match /meta/org {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isAdmin() &&
+        isValidOrg(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidOrg(incoming()) &&
+        isAdmin() &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['orgName', 'openingBalance', 'revision', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['publicViewEnabled', 'revision', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['orgName', 'openingBalance', 'publicViewEnabled', 'revision', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['revision', 'updatedAt'])
+        );
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // /meta/categories — Custom Category Lists (Bounded Arrays, Tiered Update)
+    // =========================================================================
+    match /meta/categories {
+      allow get: if isAdmin() || isSecretary() || isViewer();
+      allow list: if false;
+      allow create: if isAdmin() &&
+        isValidCategories(incoming()) &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidCategories(incoming()) &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['expense', 'income', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['expense', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['income', 'updatedAt'])) ||
+          (isSecretary() && incoming().income == existing().income && incoming().diff(existing()).affectedKeys().hasOnly(['expense', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // /programs/{programId} — Unit Programmes (Terminal State Locking)
+    // =========================================================================
+    match /programs/{programId} {
+      allow get: if isValidId(programId) &&
+        (existing().isPublic == true || isAdmin() || isSecretary() || isViewer());
+      allow list: if isAdmin() || existing().isPublic == true;
+      allow create: if isAdmin() &&
+        isValidId(programId) &&
+        isValidProgram(incoming(), programId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidProgram(incoming(), programId) &&
+        isValidId(programId) &&
+        isAdmin() &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Close or reopen programme (Admin override allowed on terminal state)
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'closedAt', 'updatedAt']) ||
+          // Action: Sync public visibility toggle
+          incoming().diff(existing()).affectedKeys().hasOnly(['isPublic', 'updatedAt']) ||
+          // Action: Edit programme details while open
+          (existing().status != 'closed' && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'date', 'updatedAt']))
+        );
+      allow delete: if isValidId(programId) && isAdmin();
+    }
+
+    // =========================================================================
+    // /income/{incomeId} — Income Entries (Admin Write, Public Read when enabled)
+    // =========================================================================
+    match /income/{incomeId} {
+      allow get: if isValidId(incomeId) && (isAdmin() || existing().isPublic == true);
+      allow list: if isAdmin() || existing().isPublic == true;
+      allow create: if isAdmin() &&
+        isValidId(incomeId) &&
+        isValidEntry(incoming(), incomeId) &&
+        incoming().addedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().programId == null || existsAfter(/databases/$(database)/documents/programs/$(incoming().programId)));
+      allow update: if isValidEntry(incoming(), incomeId) &&
+        isValidId(incomeId) &&
+        isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().addedBy == existing().addedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (incoming().programId == null || existsAfter(/databases/$(database)/documents/programs/$(incoming().programId))) &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['date', 'amount', 'category', 'note', 'programId', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['programId', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['isPublic', 'updatedAt'])
+        );
+      allow delete: if isValidId(incomeId) && isAdmin();
+    }
+
+    // =========================================================================
+    // /expenses/{expenseId} — Expense Entries (Tiered Admin + Secretary)
+    // =========================================================================
+    match /expenses/{expenseId} {
+      allow get: if isValidId(expenseId) &&
+        (isAdmin() || existing().isPublic == true || (isVerified() && existing().addedBy == request.auth.uid));
+      allow list: if isAdmin() ||
+        existing().isPublic == true ||
+        (isVerified() && existing().addedBy == request.auth.uid);
+      allow create: if isVerified() &&
+        isValidId(expenseId) &&
+        isValidEntry(incoming(), expenseId) &&
+        incoming().addedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && (incoming().programId == null || existsAfter(/databases/$(database)/documents/programs/$(incoming().programId)))) ||
+          (
+            isSecretary() &&
+            incoming().programId != null &&
+            exists(/databases/$(database)/documents/programs/$(incoming().programId)) &&
+            get(/databases/$(database)/documents/programs/$(incoming().programId)).data.status == 'open' &&
+            incoming().isPublic == get(/databases/$(database)/documents/meta/org).data.publicViewEnabled
+          )
+        );
+      allow update: if isValidEntry(incoming(), expenseId) &&
+        isValidId(expenseId) &&
+        isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().addedBy == existing().addedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (incoming().programId == null || existsAfter(/databases/$(database)/documents/programs/$(incoming().programId))) &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['date', 'amount', 'category', 'note', 'programId', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['programId', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['isPublic', 'updatedAt'])
+        );
+      allow delete: if isValidId(expenseId) &&
+        (
+          isAdmin() ||
+          (isSecretary() && existing().addedBy == request.auth.uid)
+        );
+    }
+
+    // =========================================================================
+    // /loans/{loanId} — Admin-Only Unit Loans
+    // =========================================================================
+    match /loans/{loanId} {
+      allow get: if isValidId(loanId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(loanId) &&
+        isValidLoan(incoming(), loanId) &&
+        incoming().addedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().programId == null || existsAfter(/databases/$(database)/documents/programs/$(incoming().programId)));
+      allow update: if isValidLoan(incoming(), loanId) &&
+        isValidId(loanId) &&
+        isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().addedBy == existing().addedBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (incoming().programId == null || existsAfter(/databases/$(database)/documents/programs/$(incoming().programId))) &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['programId', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['note', 'updatedAt'])
+        );
+      allow delete: if isValidId(loanId) && isAdmin();
+
+      // Subcollection: Repayments (Master Gate + Atomicity Guarantee)
+      match /repayments/{repaymentId} {
+        allow get: if isValidId(loanId) && isValidId(repaymentId) && isAdmin();
+        allow list: if isAdmin();
+        allow create: if isAdmin() &&
+          isValidId(loanId) &&
+          isValidId(repaymentId) &&
+          isValidRepayment(incoming(), repaymentId, loanId) &&
+          incoming().createdAt == request.time &&
+          existsAfter(/databases/$(database)/documents/loans/$(loanId));
+        allow update: if false;
+        allow delete: if isValidId(loanId) && isValidId(repaymentId) && isAdmin();
+      }
+    }
+
+    // =========================================================================
+    // /committee/{memberId} — Admin-Only Committee Members
+    // =========================================================================
+    match /committee/{memberId} {
+      allow get: if isValidId(memberId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(memberId) &&
+        isValidCommitteeMember(incoming(), memberId) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(memberId) && isAdmin();
+    }
+
+    // =========================================================================
+    // /invites/{inviteId} — PII-Isolated Invitations (Email Stored Here Only)
+    // =========================================================================
+    match /invites/{inviteId} {
+      allow get: if isValidId(inviteId) &&
+        (isAdmin() || (isVerified() && existing().email == request.auth.token.email));
+      allow list: if isAdmin() || (isVerified() && existing().email == request.auth.token.email);
+      allow create: if isAdmin() &&
+        isValidId(inviteId) &&
+        isValidInvite(incoming(), inviteId) &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidInvite(incoming(), inviteId) &&
+        isValidId(inviteId) &&
+        isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().email == existing().email &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'updatedAt']);
+      allow delete: if isValidId(inviteId) && isAdmin();
+    }
+
+    // =========================================================================
+    // /members/{memberId} — PII-Free Claimed Role Records (No Self-Escalation)
+    // =========================================================================
+    match /members/{memberId} {
+      allow get: if isValidId(memberId) &&
+        (isAdmin() || (isVerified() && memberId == request.auth.uid));
+      allow list: if isAdmin() || (isVerified() && existing().uid == request.auth.uid);
+      allow create: if isVerified() &&
+        isValidId(memberId) &&
+        isValidMember(incoming(), memberId) &&
+        incoming().createdAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            memberId == request.auth.uid &&
+            incoming().uid == request.auth.uid &&
+            exists(/databases/$(database)/documents/invites/$(incoming().inviteId)) &&
+            get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.email == request.auth.token.email &&
+            get(/databases/$(database)/documents/invites/$(incoming().inviteId)).data.role == incoming().role
+          )
+        );
+      allow update: if isValidMember(incoming(), memberId) &&
+        isValidId(memberId) &&
+        isAdmin() &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role']);
+      allow delete: if isValidId(memberId) && isAdmin();
+    }
+
+    // =========================================================================
+    // /publicUsers/{userId} — PII-Free Display Names for Attribution
+    // =========================================================================
+    match /publicUsers/{userId} {
+      allow get: if isValidId(userId) &&
+        (isAdmin() || existing().isPublic == true || (isVerified() && userId == request.auth.uid));
+      allow list: if isAdmin() || existing().isPublic == true;
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isValidPublicUser(incoming(), userId) &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            userId == request.auth.uid &&
+            (isSecretary() || isViewer()) &&
+            incoming().isPublic == get(/databases/$(database)/documents/meta/org).data.publicViewEnabled
+          )
+        );
+      allow update: if isValidPublicUser(incoming(), userId) &&
+        isValidId(userId) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'isPublic', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['isPublic', 'updatedAt'])) ||
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])) ||
+          (isVerified() && userId == request.auth.uid && (isSecretary() || isViewer()) && incoming().isPublic == existing().isPublic && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // =========================================================================
+    // /savedReceipts/{receiptId} — Admin-Only Saved Donation Receipts (PII-Isolated)
+    // =========================================================================
+    match /savedReceipts/{receiptId} {
+      allow get: if isValidId(receiptId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(receiptId) &&
+        isValidSavedReceipt(incoming(), receiptId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidSavedReceipt(incoming(), receiptId) &&
+        isValidId(receiptId) &&
+        isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['recordedToLedger', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'receiptNumber', 'amount', 'paymentMode', 'itemGiven',
+            'programId', 'programName', 'donorName', 'donorPhone', 'donorArea',
+            'collectionDate', 'collectionTime', 'collectedBy', 'recordedToLedger',
+            'savedAt', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(receiptId) && isAdmin();
+    }
+
+    // =========================================================================
+    // /sentReceipts/{sentId} — Admin-Only WhatsApp Sent Receipt History (PII-Isolated)
+    // =========================================================================
+    match /sentReceipts/{sentId} {
+      allow get: if isValidId(sentId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(sentId) &&
+        isValidSentReceipt(incoming(), sentId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidSentReceipt(incoming(), sentId) &&
+        isValidId(sentId) &&
+        isAdmin() &&
+        incoming().id == existing().id &&
+        incoming().sentTo == existing().sentTo &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['resendCount', 'lastResentAt', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'amount', 'paymentMode', 'itemGiven', 'programName',
+            'donorName', 'donorPhone', 'donorArea', 'collectionDate',
+            'collectionTime', 'collectedBy', 'originalWhatsAppUrl',
+            'receiptText', 'resendCount', 'lastResentAt', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(sentId) && isAdmin();
+    }
+  }
+}

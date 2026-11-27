@@ -1,0 +1,32 @@
+{
+  "id": "/",
+  "name": "SSF VNR Unit Finance",
+  "short_name": "VNR Fin",
+  "description": "Shared unit financial ledger for tracking income, expenses, programmes, loans, and donation receipts in Indian rupees.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#ff4f00",
+  "background_color": "#03068f",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -1,0 +1,727 @@
+{
+  "entities": {
+    "OrgMeta": {
+      "title": "OrgMeta",
+      "description": "Unit organisation metadata and public report visibility settings.",
+      "type": "object",
+      "properties": {
+        "orgName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display name of the unit organisation."
+        },
+        "openingBalance": {
+          "type": "number",
+          "description": "Opening balance in INR."
+        },
+        "publicViewEnabled": {
+          "type": "boolean",
+          "description": "Whether the read-only public report is enabled."
+        },
+        "revision": {
+          "type": "number",
+          "description": "Monotonically increasing state revision counter."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last modification."
+        }
+      },
+      "required": ["orgName", "openingBalance", "publicViewEnabled", "revision", "updatedAt"]
+    },
+    "CustomCategories": {
+      "title": "CustomCategories",
+      "description": "Custom expense and income category lists (bounded to 50 items each).",
+      "type": "object",
+      "properties": {
+        "expense": {
+          "type": "array",
+          "description": "Custom expense category labels (max 50)."
+        },
+        "income": {
+          "type": "array",
+          "description": "Custom income category labels (max 50)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last modification."
+        }
+      },
+      "required": ["expense", "income", "updatedAt"]
+    },
+    "Program": {
+      "title": "Program",
+      "description": "A unit programme that groups income, expenses, and loans.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Programme document identifier."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Programme title."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Programme date in YYYY-MM-DD format."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "closed"],
+          "description": "Programme lifecycle status."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Mirrors org.publicViewEnabled for secure public list queries."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "closedAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when closed, or null while open."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["id", "name", "date", "status", "isPublic", "createdAt", "closedAt", "updatedAt"]
+    },
+    "EntryRecord": {
+      "title": "EntryRecord",
+      "description": "An income or expense ledger entry.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Entry document identifier."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Entry date in YYYY-MM-DD format."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive INR amount (> 0 and <= 100000000)."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Entry category label."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional note or description."
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional linked programme ID, or null for general entries."
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the authenticated user who recorded this entry."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Mirrors org.publicViewEnabled for secure public list queries."
+        },
+        "timestamp": {
+          "type": "number",
+          "description": "Epoch milliseconds for chronological tie-breaking."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["id", "date", "amount", "category", "note", "programId", "addedBy", "isPublic", "timestamp", "createdAt", "updatedAt"]
+    },
+    "Loan": {
+      "title": "Loan",
+      "description": "Admin-only record of a unit loan (repayments stored in subcollection).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Loan document identifier."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Lender name."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["committee", "outside"],
+          "description": "Whether the loan is from a committee member or outside lender."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Original loan principal in INR (> 0)."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Loan date in YYYY-MM-DD format."
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional linked programme ID, or null."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional loan note."
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the admin who recorded the loan."
+        },
+        "timestamp": {
+          "type": "number",
+          "description": "Epoch milliseconds."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["id", "name", "source", "amount", "date", "programId", "note", "addedBy", "timestamp", "createdAt", "updatedAt"]
+    },
+    "LoanRepayment": {
+      "title": "LoanRepayment",
+      "description": "A single repayment installment recorded under a parent Loan.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Repayment document identifier."
+        },
+        "loanId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent loan document ID."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive repayment amount in INR."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Repayment date in YYYY-MM-DD format."
+        },
+        "ts": {
+          "type": "number",
+          "description": "Epoch milliseconds."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        }
+      },
+      "required": ["id", "loanId", "amount", "date", "ts", "createdAt"]
+    },
+    "CommitteeMember": {
+      "title": "CommitteeMember",
+      "description": "Admin-only committee member directory entry.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Committee member document identifier."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Member full name."
+        },
+        "ts": {
+          "type": "number",
+          "description": "Epoch milliseconds."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        }
+      },
+      "required": ["id", "name", "ts", "createdAt"]
+    },
+    "Invite": {
+      "title": "Invite",
+      "description": "PII-isolated access invitation binding an email address to a non-admin role.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Invite document identifier."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 5,
+          "maxLength": 120,
+          "description": "Lowercased email address of the invited user."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name for the invited user."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["secretary", "viewer"],
+          "description": "Assigned role."
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "UID of the admin who created the invite."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["id", "email", "name", "role", "createdBy", "createdAt", "updatedAt"]
+    },
+    "MemberRole": {
+      "title": "MemberRole",
+      "description": "PII-free active role record claimed by an invited Google user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the member."
+        },
+        "inviteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Reference to the authorizing invite document."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["secretary", "viewer"],
+          "description": "Verified role matching the authorizing invite."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        }
+      },
+      "required": ["uid", "inviteId", "name", "role", "createdAt"]
+    },
+    "PublicUser": {
+      "title": "PublicUser",
+      "description": "PII-free display name lookup used to attribute ledger entries.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "User UID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Public display name (no email or PII)."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Mirrors org.publicViewEnabled for secure public list queries."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["id", "name", "isPublic", "updatedAt"]
+    },
+    "SavedReceipt": {
+      "title": "SavedReceipt",
+      "description": "Admin-only saved donation receipt record synced across devices.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Receipt document identifier."
+        },
+        "receiptNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Sequential receipt number (e.g. ssfvnr0001)."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Donation amount in INR."
+        },
+        "paymentMode": {
+          "type": "string",
+          "enum": ["CASH", "UPI"],
+          "description": "Payment mode."
+        },
+        "itemGiven": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Optional item given label."
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional programme ID or empty string."
+        },
+        "programName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional programme display name."
+        },
+        "donorName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Donor name (PII, admin-only)."
+        },
+        "donorPhone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Donor phone number (PII, admin-only)."
+        },
+        "donorArea": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Donor area/locality (PII, admin-only)."
+        },
+        "collectionDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Collection date in YYYY-MM-DD format."
+        },
+        "collectionTime": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "Collection time in HH:MM format."
+        },
+        "collectedBy": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Collector display name."
+        },
+        "recordedToLedger": {
+          "type": "boolean",
+          "description": "Whether this receipt has been posted to the Income Ledger."
+        },
+        "savedAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when saved."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "id",
+        "receiptNumber",
+        "amount",
+        "paymentMode",
+        "itemGiven",
+        "programId",
+        "programName",
+        "donorName",
+        "donorPhone",
+        "donorArea",
+        "collectionDate",
+        "collectionTime",
+        "collectedBy",
+        "recordedToLedger",
+        "savedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SentReceipt": {
+      "title": "SentReceipt",
+      "description": "Admin-only WhatsApp sent receipt history record for one-tap resend.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Sent receipt history document identifier."
+        },
+        "receiptNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Sequential receipt number."
+        },
+        "amount": {
+          "type": "number",
+          "description": "Donation amount in INR."
+        },
+        "paymentMode": {
+          "type": "string",
+          "enum": ["CASH", "UPI"],
+          "description": "Payment mode."
+        },
+        "itemGiven": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Optional item given label."
+        },
+        "programName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Optional programme name."
+        },
+        "donorName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Donor name (PII, admin-only)."
+        },
+        "donorPhone": {
+          "type": "string",
+          "maxLength": 30,
+          "description": "Donor phone number (PII, admin-only)."
+        },
+        "donorArea": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Donor area/locality (PII, admin-only)."
+        },
+        "collectionDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Collection date in YYYY-MM-DD format."
+        },
+        "collectionTime": {
+          "type": "string",
+          "maxLength": 10,
+          "description": "Collection time in HH:MM format."
+        },
+        "collectedBy": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Collector display name."
+        },
+        "originalWhatsAppUrl": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "Original WhatsApp share link."
+        },
+        "receiptText": {
+          "type": "string",
+          "maxLength": 2500,
+          "description": "Formatted WhatsApp message text."
+        },
+        "sentTo": {
+          "type": "string",
+          "enum": ["donor", "finance_group"],
+          "description": "Recipient channel."
+        },
+        "sentAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when first sent."
+        },
+        "resendCount": {
+          "type": "number",
+          "description": "Number of times resent."
+        },
+        "lastResentAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when last resent, or null."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Immutable server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "id",
+        "receiptNumber",
+        "amount",
+        "paymentMode",
+        "itemGiven",
+        "programName",
+        "donorName",
+        "donorPhone",
+        "donorArea",
+        "collectionDate",
+        "collectionTime",
+        "collectedBy",
+        "originalWhatsAppUrl",
+        "receiptText",
+        "sentTo",
+        "sentAt",
+        "resendCount",
+        "lastResentAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/meta/org": {
+      "schema": { "$ref": "#/entities/OrgMeta" },
+      "description": "Singleton document storing organisation name, opening balance, and public view toggle."
+    },
+    "/meta/categories": {
+      "schema": { "$ref": "#/entities/CustomCategories" },
+      "description": "Singleton document storing custom expense and income category arrays."
+    },
+    "/programs/{programId}": {
+      "schema": { "$ref": "#/entities/Program" },
+      "description": "Unit programmes collection."
+    },
+    "/income/{incomeId}": {
+      "schema": { "$ref": "#/entities/EntryRecord" },
+      "description": "Income ledger entries collection."
+    },
+    "/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/EntryRecord" },
+      "description": "Expense ledger entries collection."
+    },
+    "/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/Loan" },
+      "description": "Admin-only unit loans collection."
+    },
+    "/loans/{loanId}/repayments/{repaymentId}": {
+      "schema": { "$ref": "#/entities/LoanRepayment" },
+      "description": "Admin-only repayment installments subcollection under each loan."
+    },
+    "/committee/{memberId}": {
+      "schema": { "$ref": "#/entities/CommitteeMember" },
+      "description": "Admin-only committee members list."
+    },
+    "/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/Invite" },
+      "description": "PII-isolated access invitations keyed by inviteId."
+    },
+    "/members/{memberId}": {
+      "schema": { "$ref": "#/entities/MemberRole" },
+      "description": "PII-free claimed role records keyed by Firebase Auth UID."
+    },
+    "/publicUsers/{userId}": {
+      "schema": { "$ref": "#/entities/PublicUser" },
+      "description": "PII-free display names for entry attribution."
+    },
+    "/savedReceipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/SavedReceipt" },
+      "description": "Admin-only saved donation receipts synced across devices."
+    },
+    "/sentReceipts/{sentId}": {
+      "schema": { "$ref": "#/entities/SentReceipt" },
+      "description": "Admin-only WhatsApp sent receipt history synced across devices."
+    }
+  }
+}
